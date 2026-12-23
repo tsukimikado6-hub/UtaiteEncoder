@@ -1,0 +1,53 @@
+@echo off
+cd /d "%~dp0"
+echo Building for Mac (Apple Silicon and Intel)...
+cd UtaiteEncoder
+set DOTNET=dotnet
+if exist "C:\Program Files\dotnet\dotnet.exe" set DOTNET="C:\Program Files\dotnet\dotnet.exe"
+%DOTNET% publish -c Release -r osx-arm64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true
+if errorlevel 1 goto :fail
+%DOTNET% publish -c Release -r osx-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true
+if errorlevel 1 goto :fail
+cd ..
+echo Downloading ffmpeg for Mac (arm64)...
+powershell -NoProfile -Command "$ErrorActionPreference='Stop'; Invoke-WebRequest -UseBasicParsing https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffmpeg.zip -OutFile ffmpeg-arm64.zip; Invoke-WebRequest -UseBasicParsing https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffprobe.zip -OutFile ffprobe-arm64.zip"
+if errorlevel 1 goto :fail
+echo Downloading ffmpeg for Mac (x64)...
+powershell -NoProfile -Command "$ErrorActionPreference='Stop'; Invoke-WebRequest -UseBasicParsing https://ffmpeg.martin-riedl.de/download/macos/amd64/1795212433_9.1/ffmpeg.zip -OutFile ffmpeg-x64.zip; Invoke-WebRequest -UseBasicParsing https://ffmpeg.martin-riedl.de/download/macos/amd64/1795212433_9.1/ffprobe.zip -OutFile ffprobe-x64.zip"
+if errorlevel 1 goto :fail
+call :pack osx-arm64 arm64 https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1
+if errorlevel 1 goto :fail
+call :pack osx-x64 x64 https://ffmpeg.martin-riedl.de/download/macos/amd64/1795212433_9.1
+if errorlevel 1 goto :fail
+del ffmpeg-arm64.zip ffprobe-arm64.zip ffmpeg-x64.zip ffprobe-x64.zip
+echo Done: UtaiteEncoder-osx-arm64.zip / UtaiteEncoder-osx-x64.zip
+pause
+exit /b 0
+:fail
+echo FAILED: distribution ZIP was not created. Check the error above.
+pause
+exit /b 1
+:pack
+if exist dist-%1 rmdir /s /q dist-%1
+mkdir dist-%1\UtaiteEncoder
+copy "UtaiteEncoder\bin\Release\net8.0\%1\publish\UtaiteEncoder" dist-%1\UtaiteEncoder\ >nul
+if errorlevel 1 exit /b 1
+powershell -NoProfile -Command "$ErrorActionPreference='Stop'; Expand-Archive ffmpeg-%2.zip -DestinationPath dist-%1\UtaiteEncoder -Force; Expand-Archive ffprobe-%2.zip -DestinationPath dist-%1\UtaiteEncoder -Force"
+if errorlevel 1 exit /b 1
+copy "LICENSE-ffmpeg.txt" dist-%1\UtaiteEncoder\ >nul
+copy "GPL-3.0.txt" dist-%1\UtaiteEncoder\ >nul
+powershell -NoProfile -Command "$ErrorActionPreference='Stop'; Get-ChildItem -LiteralPath . -Filter '*.txt' | Where-Object { $_.Name -notlike 'BOOTH*' -and $_.Name -notin @('LICENSE-ffmpeg.txt','GPL-3.0.txt') } | Copy-Item -Destination 'dist-%1\UtaiteEncoder'"
+if errorlevel 1 exit /b 1
+powershell -NoProfile -Command "$ErrorActionPreference='Stop'; $versions=(Invoke-WebRequest -UseBasicParsing '%3/versions.txt').Content; if ($versions -notmatch 'ffmpeg version 9\.1-') { throw 'Unexpected FFmpeg version' }; if ($versions -match '--enable-nonfree') { throw 'FFmpeg build is nonfree and must not be redistributed' }; $info=@('FFmpeg build information','========================','','Build directory: %3','FFmpeg source: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz','Build scripts: https://git.martin-riedl.de/ffmpeg/build-script','','ffmpeg.zip SHA-256: ' + (Get-FileHash 'ffmpeg-%2.zip' -Algorithm SHA256).Hash.ToLower(),'ffprobe.zip SHA-256: ' + (Get-FileHash 'ffprobe-%2.zip' -Algorithm SHA256).Hash.ToLower(),'ffmpeg SHA-256: ' + (Get-FileHash 'dist-%1\UtaiteEncoder\ffmpeg' -Algorithm SHA256).Hash.ToLower(),'ffprobe SHA-256: ' + (Get-FileHash 'dist-%1\UtaiteEncoder\ffprobe' -Algorithm SHA256).Hash.ToLower(),'','versions.txt:',''); $info += $versions; Set-Content -LiteralPath 'dist-%1\UtaiteEncoder\FFMPEG-BUILD-INFO.txt' -Value $info -Encoding UTF8"
+if errorlevel 1 exit /b 1
+if not exist "dist-%1\UtaiteEncoder\UtaiteEncoder" exit /b 1
+if not exist "dist-%1\UtaiteEncoder\ffmpeg" exit /b 1
+if not exist "dist-%1\UtaiteEncoder\ffprobe" exit /b 1
+if not exist "dist-%1\UtaiteEncoder\LICENSE-ffmpeg.txt" exit /b 1
+if not exist "dist-%1\UtaiteEncoder\GPL-3.0.txt" exit /b 1
+if not exist "dist-%1\UtaiteEncoder\FFMPEG-BUILD-INFO.txt" exit /b 1
+powershell -NoProfile -Command "if ((Get-ChildItem -LiteralPath 'dist-%1\UtaiteEncoder' -Filter '*.txt').Count -lt 4) { exit 1 }"
+if errorlevel 1 exit /b 1
+powershell -NoProfile -Command "$ErrorActionPreference='Stop'; Compress-Archive -Path 'dist-%1\UtaiteEncoder' -DestinationPath 'UtaiteEncoder-%1.zip' -Force"
+if errorlevel 1 exit /b 1
+exit /b 0

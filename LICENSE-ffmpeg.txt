@@ -1,0 +1,67 @@
+FFmpeg / FFprobe について
+========================
+
+UtaiteEncoder 本体は、動画・音声の変換に、同梱の FFmpeg / FFprobe を
+別プログラムとして呼び出します。FFmpeg のコードは UtaiteEncoder 本体には
+組み込まれていません。
+
+同梱する FFmpeg / FFprobe は、GNU General Public License version 3
+（GPLv3）の条件で配布します。GPLv3 の全文は、同梱の GPL-3.0.txt を
+ご覧ください。FFmpeg 本体および同梱ビルドに含まれる各ライブラリの
+著作権は、それぞれの権利者に帰属します。
+
+同梱ビルド
+----------
+
+この配布物では、FFmpeg 9.1 の次のビルドを使用します。
+
+・Windows版
+  gyan.dev「ffmpeg-9.1-essentials_build.zip」
+  https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip
+  FFmpeg source commit: 74e4393595
+  ビルド情報: https://github.com/GyanD/codexffmpeg/releases/tag/9.1
+
+・Mac版（Apple Silicon）
+  martin-riedl.de「macos/arm64/1795207104_9.1」
+  https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/
+
+・Mac版（Intel）
+  martin-riedl.de「macos/amd64/1795212433_9.1」
+  https://ffmpeg.martin-riedl.de/download/macos/amd64/1795212433_9.1/
+
+実際に同梱したバイナリのバージョン、ビルド構成、ライブラリバージョン、
+ダウンロード元、SHA-256 は、同梱の FFMPEG-BUILD-INFO.txt に記録します。
+Windows版では、元の配布パッケージに含まれていた LICENSE と README も
+FFMPEG-LICENSE.txt / FFMPEG-README.txt として同梱します。
+
+対応するソースコード
+--------------------
+
+FFmpeg 9.1 の公式ソースコード:
+https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+
+Windows版ビルドの情報とライブラリ一覧:
+https://github.com/GyanD/codexffmpeg/releases/tag/9.1
+https://www.gyan.dev/ffmpeg/builds/#libraries
+
+Mac版ビルドの構成とライブラリバージョン:
+https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/versions.txt
+https://ffmpeg.martin-riedl.de/download/macos/amd64/1795212433_9.1/versions.txt
+Mac版のビルドスクリプト:
+https://git.martin-riedl.de/ffmpeg/build-script
+
+書面によるソース提供の申し出
+----------------------------
+
+同梱した FFmpeg / FFprobe に対応する完全なソースコード（FFmpeg 本体、
+静的にリンクされたライブラリ、およびビルドに必要なスクリプト類を
+含みます）は、BOOTH の UtaiteEncoder 商品ページにあるコメントまたは
+メッセージ機能から請求できます。この申し出は、この配布物の提供を
+終了した日から少なくとも3年間有効です。請求の際は、利用している
+配布物名（Windows版 / Mac Apple Silicon版 / Mac Intel版）と、
+FFMPEG-BUILD-INFO.txt の内容を添えてください。
+
+FFmpeg 公式サイト:
+https://ffmpeg.org/
+FFmpeg のライセンスと法的事項:
+https://ffmpeg.org/legal.html
