@@ -28,6 +28,9 @@ internal sealed class App : Application
     public override void Initialize()
     {
         Styles.Add(new FluentTheme());
+        Resources["SystemAccentColor"] = Color.Parse("#E8752A");
+        Resources["SystemAccentColorLight1"] = Color.Parse("#F08A45");
+        Resources["SystemAccentColorDark1"] = Color.Parse("#C85F1D");
         RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Light;
     }
 
@@ -48,6 +51,10 @@ internal sealed class Settings
     public bool Yt { get; set; } = true;
     public bool Up { get; set; } = true;
     public bool Nico { get; set; } = true;
+    public bool X { get; set; }
+    public bool Triple { get; set; }
+    public int CenterSaturation { get; set; } = 100;
+    public int SideSaturation { get; set; } = 45;
     public bool Loud { get; set; } = true;
     public bool Hw { get; set; } = true;
     public int Offset { get; set; }
@@ -56,8 +63,9 @@ internal sealed class Settings
 internal sealed class MainWindow : Window
 {
     private readonly TextBox _videoBox = new(), _wavBox = new(), _outBox = new(), _log = new();
-    private readonly CheckBox _yt = new(), _up = new(), _nico = new(), _loud = new(), _hw = new();
-    private readonly NumericUpDown _offset = new();
+    private readonly CheckBox _yt = new(), _up = new(), _nico = new(), _x = new(),
+        _triple = new(), _loud = new(), _hw = new();
+    private readonly NumericUpDown _offset = new(), _centerSaturation = new(), _sideSaturation = new();
     private readonly ProgressBar _progress = new();
     private readonly Button _detectBtn = new(), _previewBtn = new(), _runBtn = new(), _openBtn = new();
     private readonly string _ffmpeg, _ffprobe, _settingsPath;
@@ -81,7 +89,7 @@ internal sealed class MainWindow : Window
             if (stream is not null) Icon = new Avalonia.Controls.WindowIcon(stream);
         }
         catch { }
-        Width = 680; Height = 660;
+        Width = 680; Height = 780;
         Background = new SolidColorBrush(Color.Parse("#FFF7ED"));
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DragOverEvent, (_, e) => e.DragEffects = DragDropEffects.Copy);
@@ -119,6 +127,38 @@ internal sealed class MainWindow : Window
         AddCheck(root, _yt, "YouTube用 MP4 (H.264 / AAC 384kbps 48kHz)");
         AddCheck(root, _up, "  1440pにアップスケール（YouTube向け）");
         AddCheck(root, _nico, "ニコニコ用 MKV (H.264 / FLAC無圧縮 → 高音質生成条件)");
+        AddCheck(root, _x, "X用 MP4 (最大1080p / H.264 / AAC 192kbps 48kHz)");
+        _x.IsChecked = false;
+        AddCheck(root, _triple, "縦3段レイアウト（同じ映像を上下・中央に並べる）");
+        _triple.IsChecked = false;
+        var saturationRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 6,
+            Margin = new Thickness(120, 0, 0, 0)
+        };
+        saturationRow.Children.Add(new TextBlock
+        {
+            Text = "彩度  上下", VerticalAlignment = VerticalAlignment.Center
+        });
+        _sideSaturation.Minimum = 0; _sideSaturation.Maximum = 200;
+        _sideSaturation.Increment = 5; _sideSaturation.Width = 130;
+        _sideSaturation.FormatString = "0";
+        _sideSaturation.Value = 45;
+        saturationRow.Children.Add(_sideSaturation);
+        saturationRow.Children.Add(new TextBlock
+        {
+            Text = "%  中央", VerticalAlignment = VerticalAlignment.Center
+        });
+        _centerSaturation.Minimum = 0; _centerSaturation.Maximum = 200;
+        _centerSaturation.Increment = 5; _centerSaturation.Width = 130;
+        _centerSaturation.FormatString = "0";
+        _centerSaturation.Value = 100;
+        saturationRow.Children.Add(_centerSaturation);
+        saturationRow.Children.Add(new TextBlock
+        {
+            Text = "%", VerticalAlignment = VerticalAlignment.Center
+        });
+        root.Children.Add(saturationRow);
         AddCheck(root, _loud, "ラウドネスを -14 LUFS / -1.5 dBTP に正規化");
         AddCheck(root, _hw, IsWindows
             ? "CUDA (NVENC) で高速エンコード (画質優先ならOFFでCPU)"
@@ -321,7 +361,11 @@ internal sealed class MainWindow : Window
         {
             Video = _videoBox.Text ?? "", Wav = _wavBox.Text ?? "", OutDir = _outBox.Text ?? "",
             Yt = _yt.IsChecked == true, Up = _up.IsChecked == true,
-            Nico = _nico.IsChecked == true, Loud = _loud.IsChecked == true,
+            Nico = _nico.IsChecked == true, X = _x.IsChecked == true,
+            Triple = _triple.IsChecked == true,
+            CenterSaturation = (int)(_centerSaturation.Value ?? 100),
+            SideSaturation = (int)(_sideSaturation.Value ?? 45),
+            Loud = _loud.IsChecked == true,
             Hw = _hw.IsChecked == true, Offset = (int)(_offset.Value ?? 0)
         };
         try { File.WriteAllText(_settingsPath, JsonSerializer.Serialize(s), Encoding.UTF8); } catch { }
@@ -339,6 +383,9 @@ internal sealed class MainWindow : Window
             if (s.Wav != "") _wavBox.Text = s.Wav;
             if (s.OutDir != "") _outBox.Text = s.OutDir;
             _yt.IsChecked = s.Yt; _up.IsChecked = s.Up; _nico.IsChecked = s.Nico;
+            _x.IsChecked = s.X; _triple.IsChecked = s.Triple;
+            _centerSaturation.Value = Math.Clamp(s.CenterSaturation, 0, 200);
+            _sideSaturation.Value = Math.Clamp(s.SideSaturation, 0, 200);
             _loud.IsChecked = s.Loud; _hw.IsChecked = s.Hw;
             _offset.Value = Math.Clamp(s.Offset, -60000, 60000);
         }
@@ -385,6 +432,22 @@ internal sealed class MainWindow : Window
         var outText = await proc.StandardOutput.ReadToEndAsync();
         await proc.WaitForExitAsync();
         return outText.Trim().Split('\n').FirstOrDefault()?.Trim() ?? "";
+    }
+
+    private async Task<(int Width, int Height)> ProbeDimensionsAsync(string file)
+    {
+        var raw = await ProbeAsync(file, "stream=width,height", "v:0");
+        var parts = raw.Split(',');
+        if (parts.Length != 2
+            || !int.TryParse(parts[0], out var width)
+            || !int.TryParse(parts[1], out var height))
+            return (0, 0);
+
+        var rotationRaw = await ProbeAsync(file, "stream_side_data=rotation", "v:0");
+        if (int.TryParse(rotationRaw, out var rotation)
+            && Math.Abs(rotation % 180) == 90)
+            return (height, width);
+        return (width, height);
     }
 
     private async Task<double> DurationAsync(string file)
@@ -496,6 +559,37 @@ internal sealed class MainWindow : Window
         return (proc.ExitCode, tail);
     }
 
+    private string BuildTripleFilter(int width, int height)
+    {
+        var sideHeight = height / 3 / 2 * 2;
+        var centerHeight = height - sideHeight * 2;
+        var sideSaturation = ((double)(_sideSaturation.Value ?? 45) / 100)
+            .ToString("0.00", CultureInfo.InvariantCulture);
+        var centerSaturation = ((double)(_centerSaturation.Value ?? 100) / 100)
+            .ToString("0.00", CultureInfo.InvariantCulture);
+        string Panel(string input, int panelHeight, string saturation, string output) =>
+            $"[{input}]scale={width}:{panelHeight}:force_original_aspect_ratio=increase:flags=lanczos,"
+            + $"crop={width}:{panelHeight},eq=saturation={saturation}[{output}]";
+        return "[0:v]split=3[top][center][bottom];"
+            + Panel("top", sideHeight, sideSaturation, "topv") + ";"
+            + Panel("center", centerHeight, centerSaturation, "centerv") + ";"
+            + Panel("bottom", sideHeight, sideSaturation, "bottomv") + ";"
+            + "[topv][centerv][bottomv]vstack=inputs=3,format=yuv420p[vout]";
+    }
+
+    private void AddVideoFilter(List<string> args, string vf, int tripleWidth, int tripleHeight)
+    {
+        if (_triple.IsChecked == true)
+        {
+            args.AddRange(new[] { "-filter_complex", BuildTripleFilter(tripleWidth, tripleHeight),
+                "-map", "[vout]", "-map", "1:a:0" });
+        }
+        else
+        {
+            args.AddRange(new[] { "-map", "0:v:0", "-map", "1:a:0", "-vf", vf });
+        }
+    }
+
     private async Task EncodeAsync(bool preview)
     {
         var video = (_videoBox.Text ?? "").Trim('"');
@@ -518,11 +612,15 @@ internal sealed class MainWindow : Window
                     && double.TryParse(parts[0], out var num))
                     fps = num / den;
             }
+            var (srcWidth, srcHeight) = await ProbeDimensionsAsync(video);
+            var isPortrait = srcHeight > srcWidth;
+            var isSquare = srcWidth > 0 && srcWidth == srcHeight;
             var srcRate = 48000;
             var rateRaw = await ProbeAsync(wav, "stream=sample_rate", "a:0");
             if (int.TryParse(rateRaw, out var r)) srcRate = r;
             var baseName = Path.GetFileNameWithoutExtension(wav);
-            Log($"素材: fps={fps:F2} / 音声 {srcRate}Hz / 長さ {wavDur:F1}秒"
+            var orientation = isPortrait ? "縦" : isSquare ? "正方形" : "横";
+            Log($"素材: {srcWidth}x{srcHeight} ({orientation}) / fps={fps:F2} / 音声 {srcRate}Hz / 長さ {wavDur:F1}秒"
                 + (isImage ? " / 静止画モード" : ""));
 
             var loudPart = "";
@@ -593,6 +691,8 @@ internal sealed class MainWindow : Window
                     jobs.Add(("YouTube用", Path.Combine(outDir, baseName + "_youtube.mp4"), "youtube"));
                 if (_nico.IsChecked == true)
                     jobs.Add(("ニコニコ用", Path.Combine(outDir, baseName + "_niconico.mkv"), "niconico"));
+                if (_x.IsChecked == true)
+                    jobs.Add(("X用", Path.Combine(outDir, baseName + "_x.mp4"), "x"));
             }
             if (jobs.Count == 0) { Log("出力先が選ばれていません"); return; }
 
@@ -612,22 +712,27 @@ internal sealed class MainWindow : Window
                 _progress.Value = 0;
                 var args = new List<string> { "-y" };
                 if (isImage) { args.AddRange(new[] { "-loop", "1", "-framerate", "30" }); }
-                args.AddRange(new[] { "-i", video, "-i", wav, "-map", "0:v:0", "-map", "1:a:0" });
+                args.AddRange(new[] { "-i", video, "-i", wav });
                 if (preview) { args.AddRange(new[] { "-t", "15" }); }
 
                 if (kind == "youtube")
                 {
                     string vf;
-                    if (isImage)
+                    var (ytWidth, ytHeight) = _triple.IsChecked == true
+                        ? _up.IsChecked == true ? (1440, 2560) : (1080, 1920)
+                        : _up.IsChecked == true
+                            ? isPortrait ? (1440, 2560) : isSquare ? (1440, 1440) : (2560, 1440)
+                            : isPortrait ? (1080, 1920) : isSquare ? (1080, 1080) : (1920, 1080);
+                    if (isImage || _up.IsChecked == true)
                     {
-                        var (w, h) = _up.IsChecked == true ? (2560, 1440) : (1920, 1080);
-                        vf = $"scale={w}:{h}:force_original_aspect_ratio=decrease:flags=lanczos,"
-                           + $"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,format=yuv420p";
+                        vf = $"scale={ytWidth}:{ytHeight}:force_original_aspect_ratio=decrease:flags=lanczos,"
+                           + $"pad={ytWidth}:{ytHeight}:(ow-iw)/2:(oh-ih)/2,format=yuv420p";
                     }
-                    else vf = _up.IsChecked == true
-                        ? "scale=2560:1440:flags=lanczos,format=yuv420p"
-                        : "format=yuv420p";
-                    args.AddRange(new[] { "-vf", vf });
+                    else
+                    {
+                        vf = "crop=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p";
+                    }
+                    AddVideoFilter(args, vf, ytWidth, ytHeight);
                     args.AddRange(vc);
                     args.AddRange(new[] { "-g", gop.ToString(), "-keyint_min", gop.ToString(),
                         "-sc_threshold", "0", "-color_primaries", "bt709", "-color_trc", "bt709",
@@ -637,28 +742,58 @@ internal sealed class MainWindow : Window
                 }
                 else if (kind == "niconico")
                 {
+                    var (nicoWidth, nicoHeight) = _triple.IsChecked == true || isPortrait
+                        ? (1080, 1920)
+                        : isSquare ? (1080, 1080) : (1920, 1080);
                     var vf = isImage
-                        ? "scale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos,"
-                          + "pad=1920:1080:(ow-iw)/2:(oh-ih)/2,format=yuv420p"
-                        : "scale='min(1920,iw)':'min(1080,ih)':force_original_aspect_ratio=decrease:flags=lanczos,"
+                        ? $"scale={nicoWidth}:{nicoHeight}:force_original_aspect_ratio=decrease:flags=lanczos,"
+                          + $"pad={nicoWidth}:{nicoHeight}:(ow-iw)/2:(oh-ih)/2,format=yuv420p"
+                        : $"scale='min({nicoWidth},iw)':'min({nicoHeight},ih)':force_original_aspect_ratio=decrease:flags=lanczos,"
                           + "scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p";
                     var rate = srcRate >= 88200 ? srcRate : 48000;
                     if (rate >= 88200)
                         Log($"ニコニコ: {rate}Hz素材のため高音質576kbps生成条件で出します");
-                    args.AddRange(new[] { "-vf", vf });
+                    AddVideoFilter(args, vf, nicoWidth, nicoHeight);
                     args.AddRange(vc);
                     args.AddRange(new[] { "-g", Math.Round(fps * 5).ToString(CultureInfo.InvariantCulture),
                         "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
                         "-af", audioBase + $"aresample={rate}",
                         "-c:a", "flac", "-ar", rate.ToString(), "-ac", "2" });
                 }
+                else if (kind == "x")
+                {
+                    var (xWidth, xHeight) = _triple.IsChecked == true || isPortrait
+                        ? (1080, 1920)
+                        : isSquare ? (1080, 1080) : (1920, 1080);
+                    var vf = isImage
+                        ? $"scale={xWidth}:{xHeight}:force_original_aspect_ratio=decrease:flags=lanczos,"
+                          + $"pad={xWidth}:{xHeight}:(ow-iw)/2:(oh-ih)/2,format=yuv420p"
+                        : $"scale='min({xWidth},iw)':'min({xHeight},ih)':force_original_aspect_ratio=decrease:flags=lanczos,"
+                          + "scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p";
+                    AddVideoFilter(args, vf, xWidth, xHeight);
+                    args.AddRange(vc);
+                    var xGop = Math.Max(1, (int)Math.Round(Math.Min(fps, 60) * 2));
+                    args.AddRange(new[] { "-r", Math.Min(fps, 60).ToString(CultureInfo.InvariantCulture),
+                        "-maxrate", "20M", "-bufsize", "40M",
+                        "-g", xGop.ToString(), "-keyint_min", xGop.ToString(),
+                        "-sc_threshold", "0", "-color_primaries", "bt709", "-color_trc", "bt709",
+                        "-colorspace", "bt709", "-af", audioBase + "aresample=48000",
+                        "-c:a", "aac", "-profile:a", "aac_low", "-b:a", "192k",
+                        "-ar", "48000", "-ac", "2", "-movflags", "+faststart" });
+                    if (wavDur > 140)
+                        Log("X用: 140秒を超えています。アカウント種別によっては投稿時に長さ制限があります");
+                }
                 else
                 {
+                    var (previewWidth, previewHeight) = _triple.IsChecked == true || isPortrait
+                        ? (720, 1280)
+                        : isSquare ? (720, 720) : (1280, 720);
                     var vf = isImage
-                        ? "scale=1280:720:force_original_aspect_ratio=decrease:flags=lanczos,"
-                          + "pad=1280:720:(ow-iw)/2:(oh-ih)/2,format=yuv420p"
-                        : "scale='min(1280,iw)':-2:flags=lanczos,format=yuv420p";
-                    args.AddRange(new[] { "-vf", vf });
+                        ? $"scale={previewWidth}:{previewHeight}:force_original_aspect_ratio=decrease:flags=lanczos,"
+                          + $"pad={previewWidth}:{previewHeight}:(ow-iw)/2:(oh-ih)/2,format=yuv420p"
+                        : $"scale='min({previewWidth},iw)':'min({previewHeight},ih)':force_original_aspect_ratio=decrease:flags=lanczos,"
+                          + "scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p";
+                    AddVideoFilter(args, vf, previewWidth, previewHeight);
                     args.AddRange(vc);
                     args.AddRange(new[] { "-af", audioBase + "aresample=48000",
                         "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
