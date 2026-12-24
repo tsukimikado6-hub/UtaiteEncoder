@@ -4,9 +4,13 @@ echo Building for Mac (Apple Silicon and Intel)...
 cd UtaiteEncoder
 set DOTNET=dotnet
 if exist "C:\Program Files\dotnet\dotnet.exe" set DOTNET="C:\Program Files\dotnet\dotnet.exe"
-%DOTNET% publish -c Release -r osx-arm64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true
+%DOTNET% restore -r osx-arm64
 if errorlevel 1 goto :fail
-%DOTNET% publish -c Release -r osx-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true
+%DOTNET% publish --no-restore -c Release -r osx-arm64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true
+if errorlevel 1 goto :fail
+%DOTNET% restore -r osx-x64
+if errorlevel 1 goto :fail
+%DOTNET% publish --no-restore -c Release -r osx-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true
 if errorlevel 1 goto :fail
 cd ..
 echo Downloading ffmpeg for Mac (arm64)...

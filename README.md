@@ -1,17 +1,19 @@
 # UtaiteEncoder
 
 歌ってみた投稿用エンコーダー。動画（または静止画）と完成したWAVを選ぶだけで、
-YouTube用とニコニコ動画用の投稿ファイルを書き出す、Windows / Mac 両対応の無料ソフトです。
+YouTube用、ニコニコ動画用、X用の投稿ファイルを書き出す、Windows / Mac 両対応の無料ソフトです。
 
 C# + Avalonia 製。ffmpeg を同梱した配布版は BOOTH で公開しています: https://tsukimikado.booth.pm/items/9492980
 
 ## 機能
 
-- YouTube用 MP4: 1440pへ拡大（YouTubeでVP9配信になりやすくするため）、H.264 / AAC 384kbps 48kHz
+- YouTube用 MP4: 1440pへ拡大（縦動画は1440×2560、正方形動画は1440×1440。YouTubeでVP9配信になりやすくするため）、H.264 / AAC 384kbps 48kHz
 - ニコニコ用 MKV: H.264 / FLAC無圧縮（高音質320kbps生成条件、96kHz素材は576kbps生成条件）
+- X用 MP4: 最大1080p、H.264 High Profile / AAC-LC 192kbps 48kHz、最大60fps
+- 縦3段レイアウト: 同じ映像を縦に3段並べ、上下と中央の彩度を0〜200％で別々に調整
 - 頭出し自動検出: 動画の音声とWAVをFFT相互相関で照合し、ズレをms単位で検出
 - ラウドネス正規化: loudnorm 2パスで -14 LUFS / -1.5 dBTP
-- 静止画（イラスト1枚絵）対応、15秒プレビュー、上書き確認、進捗バー、設定保存
+- 横・縦・正方形の動画と静止画（イラスト1枚絵）に対応、15秒プレビュー、上書き確認、進捗バー、設定保存
 - ドラッグ＆ドロップ振り分け
 - 高速エンコード: WindowsはNVENC、MacはVideoToolboxに自動切替
 

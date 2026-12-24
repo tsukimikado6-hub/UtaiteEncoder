@@ -3,7 +3,9 @@ cd /d "%~dp0"
 cd UtaiteEncoder
 set DOTNET=dotnet
 if exist "C:\Program Files\dotnet\dotnet.exe" set DOTNET="C:\Program Files\dotnet\dotnet.exe"
-%DOTNET% publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
+%DOTNET% restore -r win-x64
+if errorlevel 1 goto :fail
+%DOTNET% publish --no-restore -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
 if errorlevel 1 goto :fail
 cd ..
 if exist dist-win rmdir /s /q dist-win
