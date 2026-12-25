@@ -10,6 +10,6 @@ echo Building for Mac (Intel)...
 %DOTNET% publish --no-restore -c Release -r osx-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true
 echo.
 echo Output:
-echo   bin\Release\net8.0\osx-arm64\publish\UtaiteEncoder  (Apple Silicon)
-echo   bin\Release\net8.0\osx-x64\publish\UtaiteEncoder    (Intel)
+echo   bin\Release\net10.0\osx-arm64\publish\UtaiteEncoder  (Apple Silicon)
+echo   bin\Release\net10.0\osx-x64\publish\UtaiteEncoder    (Intel)
 pause
