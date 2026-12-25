@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+          - os: macos-latest
+            rid: osx-arm64
+          - os: macos-13
+            rid: osx-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+          cache: true
+          cache-dependency-path: UtaiteEncoder/UtaiteEncoder.csproj
+      - name: Restore
+        run: dotnet restore UtaiteEncoder/UtaiteEncoder.csproj -r ${{ matrix.rid }}
+      - name: Build
+        run: dotnet build UtaiteEncoder/UtaiteEncoder.csproj --no-restore -c Release -r ${{ matrix.rid }} --self-contained true
+
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Batch files must be ASCII with CRLF
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          for p in Path('.').glob('*.bat'):
+              b = p.read_bytes()
+              assert all(x < 128 for x in b), f'{p}: non-ASCII byte'
+              assert b.replace(b'\r\n', b'').count(b'\n') == 0, f'{p}: lone LF'
+          print('bat checks OK')
+          PY
+      - name: App must not contain network client code
+        run: |
+          if grep -RInE 'HttpClient|WebClient|TcpClient|UdpClient|WebRequest' UtaiteEncoder; then
+            echo 'Network client code found; review before merging.' >&2
+            exit 1
+          fi
+          echo 'network checks OK'
