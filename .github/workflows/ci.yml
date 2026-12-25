@@ -13,8 +13,8 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: "10.0.x"
           cache: true
@@ -73,7 +73,7 @@ jobs:
           Write-Host "ZIP SHA-256: $zipHash"
           exit 0
       - name: Upload distribution ZIP
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: UtaiteEncoder-win
           path: |
@@ -85,7 +85,7 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Batch files must be ASCII with CRLF
         run: |
           python3 - <<'PY'
