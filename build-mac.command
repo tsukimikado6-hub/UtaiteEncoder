@@ -1,7 +1,8 @@
 #!/bin/bash
+set -e
 cd "$(dirname "$0")/UtaiteEncoder"
 ARCH=$(uname -m)
-if [ "$ARCH" = "arm64" ]; then RID=osx-arm64; else RID=osx-x64; fi
-dotnet restore -r $RID
-dotnet publish --no-restore -c Release -r $RID --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true
-echo "Output: bin/Release/net10.0/$RID/publish/UtaiteEncoder"
+if [ "$ARCH" != "arm64" ]; then echo "Intel Mac is not supported. Apple Silicon only." >&2; exit 1; fi
+dotnet restore -r osx-arm64
+dotnet publish --no-restore -c Release -r osx-arm64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true
+echo "Output: bin/Release/net10.0/osx-arm64/publish/UtaiteEncoder"

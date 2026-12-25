@@ -1,6 +1,6 @@
 @echo off
 cd /d "%~dp0"
-echo Building for Mac (Apple Silicon and Intel)...
+echo Building for Mac (Apple Silicon)...
 cd UtaiteEncoder
 set DOTNET=dotnet
 if exist "C:\Program Files\dotnet\dotnet.exe" set DOTNET="C:\Program Files\dotnet\dotnet.exe"
@@ -8,23 +8,14 @@ if exist "C:\Program Files\dotnet\dotnet.exe" set DOTNET="C:\Program Files\dotne
 if errorlevel 1 goto :fail
 %DOTNET% publish --no-restore -c Release -r osx-arm64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true
 if errorlevel 1 goto :fail
-%DOTNET% restore -r osx-x64
-if errorlevel 1 goto :fail
-%DOTNET% publish --no-restore -c Release -r osx-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true
-if errorlevel 1 goto :fail
 cd ..
 echo Downloading ffmpeg for Mac (arm64)...
 powershell -NoProfile -Command "$ErrorActionPreference='Stop'; Invoke-WebRequest -UseBasicParsing https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffmpeg.zip -OutFile ffmpeg-arm64.zip; Invoke-WebRequest -UseBasicParsing https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffprobe.zip -OutFile ffprobe-arm64.zip; if ((Get-FileHash ffmpeg-arm64.zip -Algorithm SHA256).Hash.ToLower() -ne '1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1') { throw 'FFmpeg arm64 SHA-256 mismatch' }; if ((Get-FileHash ffprobe-arm64.zip -Algorithm SHA256).Hash.ToLower() -ne '6ef2df5f575042923a28537ab37adf936f28bf3e7b85de23a1447ed447ec1dbd') { throw 'FFprobe arm64 SHA-256 mismatch' }"
 if errorlevel 1 goto :fail
-echo Downloading ffmpeg for Mac (x64)...
-powershell -NoProfile -Command "$ErrorActionPreference='Stop'; Invoke-WebRequest -UseBasicParsing https://ffmpeg.martin-riedl.de/download/macos/amd64/1795212433_9.1/ffmpeg.zip -OutFile ffmpeg-x64.zip; Invoke-WebRequest -UseBasicParsing https://ffmpeg.martin-riedl.de/download/macos/amd64/1795212433_9.1/ffprobe.zip -OutFile ffprobe-x64.zip; if ((Get-FileHash ffmpeg-x64.zip -Algorithm SHA256).Hash.ToLower() -ne '35b3d82cccc2c1d644d49d15f5e57eb913a08ef68f798042c90eecec62c51f1e') { throw 'FFmpeg x64 SHA-256 mismatch' }; if ((Get-FileHash ffprobe-x64.zip -Algorithm SHA256).Hash.ToLower() -ne '41ca7b7cba7992e33f1da3f1bf54db8ec103a4d387b1bfac3162062e8b1074ad') { throw 'FFprobe x64 SHA-256 mismatch' }"
-if errorlevel 1 goto :fail
 call :pack osx-arm64 arm64 https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1
 if errorlevel 1 goto :fail
-call :pack osx-x64 x64 https://ffmpeg.martin-riedl.de/download/macos/amd64/1795212433_9.1
-if errorlevel 1 goto :fail
-del ffmpeg-arm64.zip ffprobe-arm64.zip ffmpeg-x64.zip ffprobe-x64.zip
-echo Done: UtaiteEncoder-osx-arm64.zip / UtaiteEncoder-osx-x64.zip
+del ffmpeg-arm64.zip ffprobe-arm64.zip
+echo Done: UtaiteEncoder-osx-arm64.zip
 pause
 exit /b 0
 :fail

@@ -15,7 +15,7 @@ YouTube用、ニコニコ動画用、X用の投稿ファイルを書き出すソ
 ・動画にボカロ版などの音声が入っていれば、頭出しのズレを自動検出できます
 
 ■ 動作環境
-・Windows 10 / 11 (64bit)、または macOS
+・Windows 10 / 11 (64bit)、または macOS（Apple Siliconのみ。Intel Mac非対応）
 ・ffmpegは同梱されているので、別途インストールは不要です
 
 ■ 起動

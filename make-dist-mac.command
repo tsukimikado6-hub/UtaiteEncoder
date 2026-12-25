@@ -2,7 +2,8 @@
 set -e
 cd "$(dirname "$0")"
 ARCH=$(uname -m)
-if [ "$ARCH" = "arm64" ]; then RID=osx-arm64; FFBASE=https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1; FFMPEG_SHA=1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1; FFPROBE_SHA=6ef2df5f575042923a28537ab37adf936f28bf3e7b85de23a1447ed447ec1dbd; else RID=osx-x64; FFBASE=https://ffmpeg.martin-riedl.de/download/macos/amd64/1795212433_9.1; FFMPEG_SHA=35b3d82cccc2c1d644d49d15f5e57eb913a08ef68f798042c90eecec62c51f1e; FFPROBE_SHA=41ca7b7cba7992e33f1bfac3162062e8b1074ad; fi
+if [ "$ARCH" != "arm64" ]; then echo "Intel Mac is not supported. Apple Silicon only." >&2; exit 1; fi
+RID=osx-arm64; FFBASE=https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1; FFMPEG_SHA=1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1; FFPROBE_SHA=6ef2df5f575042923a28537ab37adf936f28bf3e7b85de23a1447ed447ec1dbd
 ./build-mac.command
 rm -rf dist-mac
 mkdir -p dist-mac/UtaiteEncoder
