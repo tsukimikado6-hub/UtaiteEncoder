@@ -4,6 +4,9 @@ updates:
     directory: /UtaiteEncoder
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "Avalonia*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
