@@ -296,7 +296,7 @@ internal sealed class MainWindow : Window
 
     private void OnDrop(object? sender, DragEventArgs e)
     {
-        var files = e.Data.GetFiles();
+        var files = e.DataTransfer.TryGetFiles();
         if (files is null) return;
         foreach (var f in files)
         {
