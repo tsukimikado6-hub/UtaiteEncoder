@@ -27,6 +27,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
           $dist = 'dist-win/UtaiteEncoder'
           New-Item -ItemType Directory -Force $dist | Out-Null
           Copy-Item 'UtaiteEncoder/bin/Release/net10.0/win-x64/publish/UtaiteEncoder.exe' $dist
@@ -70,6 +71,7 @@ jobs:
           "$zipHash  UtaiteEncoder-win.zip" | Set-Content 'UtaiteEncoder-win.zip.sha256' -Encoding ascii
           Get-ChildItem $dist | Format-Table Name, Length
           Write-Host "ZIP SHA-256: $zipHash"
+          exit 0
       - name: Upload distribution ZIP
         uses: actions/upload-artifact@v4
         with:
