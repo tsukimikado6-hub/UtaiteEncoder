@@ -4,19 +4,14 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            rid: win-x64
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -25,9 +20,65 @@ jobs:
           cache: true
           cache-dependency-path: UtaiteEncoder/UtaiteEncoder.csproj
       - name: Restore
-        run: dotnet restore UtaiteEncoder/UtaiteEncoder.csproj -r ${{ matrix.rid }}
-      - name: Build
-        run: dotnet build UtaiteEncoder/UtaiteEncoder.csproj --no-restore -c Release -r ${{ matrix.rid }} --self-contained true
+        run: dotnet restore UtaiteEncoder/UtaiteEncoder.csproj -r win-x64
+      - name: Publish single-file exe
+        run: dotnet publish UtaiteEncoder/UtaiteEncoder.csproj --no-restore -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
+      - name: Package distribution ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dist = 'dist-win/UtaiteEncoder'
+          New-Item -ItemType Directory -Force $dist | Out-Null
+          Copy-Item 'UtaiteEncoder/bin/Release/net10.0/win-x64/publish/UtaiteEncoder.exe' $dist
+          Invoke-WebRequest -UseBasicParsing 'https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip' -OutFile ffmpeg.zip
+          $hash = (Get-FileHash ffmpeg.zip -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne 'b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd') {
+            throw "FFmpeg archive SHA-256 mismatch: $hash"
+          }
+          Expand-Archive ffmpeg.zip -DestinationPath ffmpeg-tmp -Force
+          Get-ChildItem -Recurse ffmpeg-tmp -Include ffmpeg.exe,ffprobe.exe | Copy-Item -Destination $dist
+          Get-ChildItem -Recurse ffmpeg-tmp -Filter LICENSE | Select-Object -First 1 | Copy-Item -Destination "$dist/FFMPEG-LICENSE.txt"
+          Get-ChildItem -Recurse ffmpeg-tmp -Filter README.txt | Select-Object -First 1 | Copy-Item -Destination "$dist/FFMPEG-README.txt"
+          Copy-Item 'LICENSE-ffmpeg.txt','GPL-3.0.txt' $dist
+          $howto = ([char]0x4F7F).ToString() + [char]0x3044 + [char]0x65B9 + '.txt'
+          Copy-Item -LiteralPath $howto -Destination $dist
+          $info = @(
+            'FFmpeg build information'
+            '========================'
+            ''
+            'Package: ffmpeg-9.1-essentials_build.zip'
+            'Package URL: https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip'
+            'Package SHA-256: b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd'
+            'FFmpeg source commit: 74e4393595'
+            'FFmpeg source: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz'
+            'Build release: https://github.com/GyanD/codexffmpeg/releases/tag/9.1'
+            ''
+            ('ffmpeg.exe SHA-256: ' + (Get-FileHash "$dist/ffmpeg.exe" -Algorithm SHA256).Hash.ToLower())
+            ('ffprobe.exe SHA-256: ' + (Get-FileHash "$dist/ffprobe.exe" -Algorithm SHA256).Hash.ToLower())
+            ''
+            'ffmpeg -version:'
+          )
+          $info += (cmd /c "$dist\ffmpeg.exe -version 2>&1")
+          $info += @('', 'ffmpeg -buildconf:')
+          $info += (cmd /c "$dist\ffmpeg.exe -buildconf 2>&1")
+          Set-Content -LiteralPath "$dist/FFMPEG-BUILD-INFO.txt" -Value $info -Encoding UTF8
+          foreach ($f in 'UtaiteEncoder.exe','ffmpeg.exe','ffprobe.exe','LICENSE-ffmpeg.txt','GPL-3.0.txt','FFMPEG-BUILD-INFO.txt','FFMPEG-LICENSE.txt','FFMPEG-README.txt',$howto) {
+            if (-not (Test-Path "$dist/$f")) { throw "Missing $f" }
+          }
+          Compress-Archive -Path 'dist-win/UtaiteEncoder' -DestinationPath 'UtaiteEncoder-win.zip' -Force
+          $zipHash = (Get-FileHash 'UtaiteEncoder-win.zip' -Algorithm SHA256).Hash.ToLower()
+          "$zipHash  UtaiteEncoder-win.zip" | Set-Content 'UtaiteEncoder-win.zip.sha256' -Encoding ascii
+          Get-ChildItem $dist | Format-Table Name, Length
+          Write-Host "ZIP SHA-256: $zipHash"
+      - name: Upload distribution ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: UtaiteEncoder-win
+          path: |
+            UtaiteEncoder-win.zip
+            UtaiteEncoder-win.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
 
   checks:
     runs-on: ubuntu-latest
