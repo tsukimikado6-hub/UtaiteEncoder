@@ -1,4 +1,5 @@
 #!/bin/bash
+# Experimental: Mac distribution is currently paused. Unverified on real Mac hardware.
 set -e
 cd "$(dirname "$0")/UtaiteEncoder"
 ARCH=$(uname -m)

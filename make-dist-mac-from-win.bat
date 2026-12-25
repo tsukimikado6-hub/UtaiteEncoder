@@ -1,4 +1,5 @@
 @echo off
+rem Experimental: Mac distribution is currently paused. Unverified on real Mac hardware.
 cd /d "%~dp0"
 echo Building for Mac (Apple Silicon)...
 cd UtaiteEncoder

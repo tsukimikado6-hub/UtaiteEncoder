@@ -21,10 +21,6 @@ UtaiteEncoder 本体は、動画・音声の変換に、同梱の FFmpeg / FFpro
   FFmpeg source commit: 74e4393595
   ビルド情報: https://github.com/GyanD/codexffmpeg/releases/tag/9.1
 
-・Mac版（Apple Silicon）
-  martin-riedl.de「macos/arm64/1795207104_9.1」
-  https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/
-
 実際に同梱したバイナリのバージョン、ビルド構成、ライブラリバージョン、
 ダウンロード元、SHA-256 は、同梱の FFMPEG-BUILD-INFO.txt に記録します。
 Windows版では、元の配布パッケージに含まれていた LICENSE と README も
@@ -40,10 +36,6 @@ Windows版ビルドの情報とライブラリ一覧:
 https://github.com/GyanD/codexffmpeg/releases/tag/9.1
 https://www.gyan.dev/ffmpeg/builds/#libraries
 
-Mac版ビルドの構成とライブラリバージョン:
-https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/versions.txt
-Mac版のビルドスクリプト:
-https://git.martin-riedl.de/ffmpeg/build-script
 
 書面によるソース提供の申し出
 ----------------------------
@@ -53,7 +45,7 @@ https://git.martin-riedl.de/ffmpeg/build-script
 含みます）は、BOOTH の UtaiteEncoder 商品ページにあるコメントまたは
 メッセージ機能から請求できます。この申し出は、この配布物の提供を
 終了した日から少なくとも3年間有効です。請求の際は、利用している
-配布物名（Windows版 / Mac Apple Silicon版）と、
+配布物名（Windows版）と、
 FFMPEG-BUILD-INFO.txt の内容を添えてください。
 
 FFmpeg 公式サイト:
