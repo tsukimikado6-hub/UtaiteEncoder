@@ -67,7 +67,11 @@ internal sealed class MainWindow : Window
         _triple = new(), _loud = new(), _hw = new();
     private readonly NumericUpDown _offset = new(), _centerSaturation = new(), _sideSaturation = new();
     private readonly ProgressBar _progress = new();
-    private readonly Button _detectBtn = new(), _previewBtn = new(), _runBtn = new(), _openBtn = new();
+    private readonly Button _detectBtn = new(), _previewBtn = new(), _runBtn = new(), _cancelBtn = new(), _openBtn = new();
+    private bool _busy;
+    private bool _cancelRequested;
+    private bool _settingsSaveWarned;
+    private Process? _activeProcess;
     private readonly string _ffmpeg, _ffprobe, _settingsPath;
     private static readonly bool IsWindows = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
     private static readonly bool IsMac = RuntimeInformation.IsOSPlatform(OSPlatform.OSX);
@@ -213,18 +217,31 @@ internal sealed class MainWindow : Window
         _runBtn.FontWeight = FontWeight.Bold;
         _runBtn.Padding = new Thickness(22, 8);
         _runBtn.Click += async (_, _) => await EncodeAsync(false);
+        _cancelBtn.Content = "キャンセル";
+        _cancelBtn.Padding = new Thickness(14, 8);
+        _cancelBtn.CornerRadius = new CornerRadius(10);
+        _cancelBtn.IsEnabled = false;
+        _cancelBtn.Click += (_, _) => RequestCancel();
         _openBtn.Content = "出力フォルダを開く";
         _openBtn.Padding = new Thickness(14, 8);
         _openBtn.CornerRadius = new CornerRadius(10);
         _openBtn.Click += (_, _) => OpenFolder(_outBox.Text ?? "");
         btnRow.Children.Add(_previewBtn);
         btnRow.Children.Add(_runBtn);
+        btnRow.Children.Add(_cancelBtn);
         btnRow.Children.Add(_openBtn);
         root.Children.Add(btnRow);
 
         Content = root;
         LoadSettings();
-        Closing += (_, _) => SaveSettings();
+        Closing += (_, e) =>
+        {
+            SaveSettings();
+            if (!_busy) return;
+            e.Cancel = true;
+            RequestCancel();
+            Log("処理をキャンセルしています。終わってから閉じてください");
+        };
         Opened += async (_, _) =>
         {
             if (_ffmpeg == "" || _ffprobe == "")
@@ -355,6 +372,25 @@ internal sealed class MainWindow : Window
             Process.Start("xdg-open", path);
     }
 
+    private void SetBusy(bool busy)
+    {
+        _busy = busy;
+        _detectBtn.IsEnabled = !busy;
+        _previewBtn.IsEnabled = !busy;
+        _runBtn.IsEnabled = !busy;
+        _cancelBtn.IsEnabled = busy;
+        if (!busy) _cancelRequested = false;
+    }
+
+    private void RequestCancel()
+    {
+        if (!_busy || _cancelRequested) return;
+        _cancelRequested = true;
+        Log("キャンセルしています...");
+        try { _activeProcess?.Kill(entireProcessTree: true); }
+        catch (Exception ex) { Log($"キャンセル処理でエラー: {ex.Message}"); }
+    }
+
     private void SaveSettings()
     {
         var s = new Settings
@@ -368,7 +404,17 @@ internal sealed class MainWindow : Window
             Loud = _loud.IsChecked == true,
             Hw = _hw.IsChecked == true, Offset = (int)(_offset.Value ?? 0)
         };
-        try { File.WriteAllText(_settingsPath, JsonSerializer.Serialize(s), Encoding.UTF8); } catch { }
+        try
+        {
+            File.WriteAllText(_settingsPath, JsonSerializer.Serialize(s), Encoding.UTF8);
+            _settingsSaveWarned = false;
+        }
+        catch (Exception ex)
+        {
+            if (_settingsSaveWarned) return;
+            _settingsSaveWarned = true;
+            Log($"設定を保存できませんでした: {ex.Message}");
+        }
     }
 
     private void LoadSettings()
@@ -389,21 +435,18 @@ internal sealed class MainWindow : Window
             _loud.IsChecked = s.Loud; _hw.IsChecked = s.Hw;
             _offset.Value = Math.Clamp(s.Offset, -60000, 60000);
         }
-        catch { }
+        catch (Exception ex)
+        {
+            Log($"設定を読み込めなかったため初期値で開始します: {ex.Message}");
+        }
     }
 
     private static string? FindTool(string name)
     {
         var exe = IsWindows ? name + ".exe" : name;
-        foreach (var p in (Environment.GetEnvironmentVariable("PATH") ?? "")
-                     .Split(Path.PathSeparator))
-        {
-            if (string.IsNullOrWhiteSpace(p)) continue;
-            var cand = Path.Combine(p.Trim(), exe);
-            if (File.Exists(cand)) return cand;
-        }
         var candidates = new List<string>
         {
+            // Prefer the bundled, version-pinned tool over anything on PATH.
             Path.Combine(AppContext.BaseDirectory, exe),
             "/opt/homebrew/bin/" + name,
             "/usr/local/bin/" + name,
@@ -416,7 +459,17 @@ internal sealed class MainWindow : Window
                 "Microsoft", "WinGet", "Links", exe));
             candidates.Add(Path.Combine(@"C:\Program Files\ffmpeg\bin", exe));
         }
-        return candidates.FirstOrDefault(File.Exists);
+        var known = candidates.FirstOrDefault(File.Exists);
+        if (known is not null) return known;
+
+        foreach (var p in (Environment.GetEnvironmentVariable("PATH") ?? "")
+                     .Split(Path.PathSeparator))
+        {
+            if (string.IsNullOrWhiteSpace(p)) continue;
+            var cand = Path.Combine(p.Trim(), exe);
+            if (File.Exists(cand)) return cand;
+        }
+        return null;
     }
 
     private async Task<string> ProbeAsync(string file, string entries, string stream)
@@ -429,9 +482,14 @@ internal sealed class MainWindow : Window
                                   "-show_entries", entries, "-of", "csv=p=0", "--", file })
             psi.ArgumentList.Add(a);
         using var proc = Process.Start(psi)!;
-        var outText = await proc.StandardOutput.ReadToEndAsync();
-        await proc.WaitForExitAsync();
-        return outText.Trim().Split('\n').FirstOrDefault()?.Trim() ?? "";
+        _activeProcess = proc;
+        try
+        {
+            var outText = await proc.StandardOutput.ReadToEndAsync();
+            await proc.WaitForExitAsync();
+            return outText.Trim().Split('\n').FirstOrDefault()?.Trim() ?? "";
+        }
+        finally { if (ReferenceEquals(_activeProcess, proc)) _activeProcess = null; }
     }
 
     private async Task<(int Width, int Height)> ProbeDimensionsAsync(string file)
@@ -460,8 +518,14 @@ internal sealed class MainWindow : Window
                                   "-of", "csv=p=0", "--", file })
             psi.ArgumentList.Add(a);
         using var proc = Process.Start(psi)!;
-        var outText = await proc.StandardOutput.ReadToEndAsync();
-        await proc.WaitForExitAsync();
+        _activeProcess = proc;
+        string outText;
+        try
+        {
+            outText = await proc.StandardOutput.ReadToEndAsync();
+            await proc.WaitForExitAsync();
+        }
+        finally { if (ReferenceEquals(_activeProcess, proc)) _activeProcess = null; }
         return double.TryParse(outText.Trim(), NumberStyles.Float,
             CultureInfo.InvariantCulture, out var v) ? v : 0;
     }
@@ -480,37 +544,53 @@ internal sealed class MainWindow : Window
                                   "-vn", "-ac", "1", "-ar", "8000",
                                   "-af", "highpass=f=80,lowpass=f=3800", "-f", "f32le", tmp })
             psi.ArgumentList.Add(a);
-        using (var proc = Process.Start(psi)!)
+        try
         {
-            await proc.StandardError.ReadToEndAsync();
-            await proc.WaitForExitAsync();
+            using (var proc = Process.Start(psi)!)
+            {
+                _activeProcess = proc;
+                try
+                {
+                    await proc.StandardError.ReadToEndAsync();
+                    await proc.WaitForExitAsync();
+                }
+                finally { if (ReferenceEquals(_activeProcess, proc)) _activeProcess = null; }
+            }
+            if (!File.Exists(tmp)) return Array.Empty<float>();
+            var bytes = await File.ReadAllBytesAsync(tmp);
+            var samples = new float[bytes.Length / 4];
+            Buffer.BlockCopy(bytes, 0, samples, 0, samples.Length * 4);
+            return samples;
         }
-        if (!File.Exists(tmp)) return Array.Empty<float>();
-        var bytes = await File.ReadAllBytesAsync(tmp);
-        try { File.Delete(tmp); } catch { }
-        var samples = new float[bytes.Length / 4];
-        Buffer.BlockCopy(bytes, 0, samples, 0, samples.Length * 4);
-        return samples;
+        finally
+        {
+            try { if (File.Exists(tmp)) File.Delete(tmp); }
+            catch (Exception ex) { Log($"一時ファイルを削除できませんでした: {ex.Message}"); }
+        }
     }
 
     private async Task DetectAsync()
     {
+        if (_busy) { Log("別の処理が実行中です"); return; }
         var video = (_videoBox.Text ?? "").Trim('"');
         var wav = (_wavBox.Text ?? "").Trim('"');
         if (!File.Exists(video) || !File.Exists(wav)) { Log("動画とWAVを選んでください"); return; }
         if (IsImage(video)) { Log("静止画には音声がないため自動検出できません"); return; }
-        _detectBtn.IsEnabled = false;
+        SetBusy(true);
         try
         {
             Log("頭出しを検出中 (動画の音声とWAVを照合)...");
             var x = await ReadRawAudioAsync(video, 180);
+            if (_cancelRequested) { Log("検出をキャンセルしました"); return; }
             var y = await ReadRawAudioAsync(wav, 180);
+            if (_cancelRequested) { Log("検出をキャンセルしました"); return; }
             if (x.Length < 8000 || y.Length < 8000)
             {
                 Log("音声を取り出せませんでした (動画に音声トラックはありますか?)");
                 return;
             }
-            var (lag, score) = await Task.Run(() => XCorr.FindLag(x, y, 8000 * 30));
+            var (lag, score) = await Task.Run(() => XCorr.FindLag(x, y, 8000 * 30, () => _cancelRequested));
+            if (_cancelRequested) { Log("検出をキャンセルしました"); return; }
             var lagMs = (int)Math.Round(lag / 8.0);
             Log($"検出: ズレ {lagMs} ms / 一致度 {score:F3}");
             if (score < 0.05)
@@ -526,8 +606,9 @@ internal sealed class MainWindow : Window
                 SaveSettings();
             }
         }
+        catch (OperationCanceledException) { Log("検出をキャンセルしました"); }
         catch (Exception ex) { Log($"検出エラー: {ex.Message}"); }
-        finally { _detectBtn.IsEnabled = true; }
+        finally { SetBusy(false); }
     }
 
     private async Task<(int ExitCode, List<string> Tail)> RunFfmpegAsync(
@@ -539,6 +620,9 @@ internal sealed class MainWindow : Window
         };
         foreach (var a in args) psi.ArgumentList.Add(a);
         using var proc = Process.Start(psi)!;
+        _activeProcess = proc;
+        try
+        {
         var tail = new List<string>();
         string? line;
         while ((line = await proc.StandardError.ReadLineAsync()) is not null)
@@ -557,6 +641,8 @@ internal sealed class MainWindow : Window
         }
         await proc.WaitForExitAsync();
         return (proc.ExitCode, tail);
+        }
+        finally { if (ReferenceEquals(_activeProcess, proc)) _activeProcess = null; }
     }
 
     private string BuildTripleFilter(int width, int height)
@@ -592,17 +678,20 @@ internal sealed class MainWindow : Window
 
     private async Task EncodeAsync(bool preview)
     {
+        if (_busy) { Log("別の処理が実行中です"); return; }
         var video = (_videoBox.Text ?? "").Trim('"');
         var wav = (_wavBox.Text ?? "").Trim('"');
         var outDir = (_outBox.Text ?? "").Trim('"');
         if (!File.Exists(video) || !File.Exists(wav)) { Log("動画/画像とWAVを選んでください"); return; }
-        Directory.CreateDirectory(outDir);
-        SaveSettings();
-        _runBtn.IsEnabled = false; _previewBtn.IsEnabled = false;
+        if (string.IsNullOrWhiteSpace(outDir)) { Log("出力フォルダを選んでください"); return; }
+        SetBusy(true);
         try
         {
+            Directory.CreateDirectory(outDir);
+            SaveSettings();
             var isImage = IsImage(video);
             var wavDur = await DurationAsync(wav);
+            if (_cancelRequested) { Log("エンコードをキャンセルしました"); return; }
             var fps = 30.0;
             if (!isImage)
             {
@@ -613,10 +702,12 @@ internal sealed class MainWindow : Window
                     fps = num / den;
             }
             var (srcWidth, srcHeight) = await ProbeDimensionsAsync(video);
+            if (_cancelRequested) { Log("エンコードをキャンセルしました"); return; }
             var isPortrait = srcHeight > srcWidth;
             var isSquare = srcWidth > 0 && srcWidth == srcHeight;
             var srcRate = 48000;
             var rateRaw = await ProbeAsync(wav, "stream=sample_rate", "a:0");
+            if (_cancelRequested) { Log("エンコードをキャンセルしました"); return; }
             if (int.TryParse(rateRaw, out var r)) srcRate = r;
             var baseName = Path.GetFileNameWithoutExtension(wav);
             var orientation = isPortrait ? "縦" : isSquare ? "正方形" : "横";
@@ -635,8 +726,14 @@ internal sealed class MainWindow : Window
                     "loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json", "-f", "null", "-" })
                     psi.ArgumentList.Add(a);
                 using var proc = Process.Start(psi)!;
-                var err = await proc.StandardError.ReadToEndAsync();
-                await proc.WaitForExitAsync();
+                _activeProcess = proc;
+                string err;
+                try
+                {
+                    err = await proc.StandardError.ReadToEndAsync();
+                    await proc.WaitForExitAsync();
+                }
+                finally { if (ReferenceEquals(_activeProcess, proc)) _activeProcess = null; }
                 string? Get(string k)
                 {
                     var m = Regex.Match(err, $"\"{k}\"\\s*:\\s*\"([-\\d.]+)\"");
@@ -652,6 +749,7 @@ internal sealed class MainWindow : Window
                         + $"offset={Get("target_offset")}:linear=true,";
                 }
                 else Log("測定に失敗したため正規化なしで続行します");
+                if (_cancelRequested) { Log("エンコードをキャンセルしました"); return; }
             }
 
             var offsetMs = (int)(_offset.Value ?? 0);
@@ -682,6 +780,11 @@ internal sealed class MainWindow : Window
                 if (isImage) { vc.Add("-tune"); vc.Add("stillimage"); }
             }
 
+            var cpuVc = new List<string> { "-c:v", "libx264", "-profile:v", "high",
+                "-preset", "slow", "-crf", preview ? "23" : "16", "-bf", "2" };
+            if (isImage) { cpuVc.Add("-tune"); cpuVc.Add("stillimage"); }
+            var useHw = _hw.IsChecked == true && (IsWindows || IsMac);
+
             var jobs = new List<(string Name, string Out, string Kind)>();
             if (preview)
                 jobs.Add(("プレビュー", Path.Combine(outDir, baseName + "_preview.mp4"), "preview"));
@@ -696,6 +799,17 @@ internal sealed class MainWindow : Window
             }
             if (jobs.Count == 0) { Log("出力先が選ばれていません"); return; }
 
+            var inputPaths = new[] { Path.GetFullPath(video), Path.GetFullPath(wav) };
+            var inputCollision = jobs
+                .Where(j => inputPaths.Contains(Path.GetFullPath(j.Out), StringComparer.OrdinalIgnoreCase))
+                .Select(j => j.Out).ToList();
+            if (inputCollision.Count > 0)
+            {
+                Log("出力先が入力ファイルと同じため中止しました: " + string.Join(", ", inputCollision));
+                Log("出力フォルダを変更するか、入力ファイル名を変更してください");
+                return;
+            }
+
             var existing = jobs.Where(j => File.Exists(j.Out)).Select(j => j.Out).ToList();
             if (existing.Count > 0)
             {
@@ -709,6 +823,13 @@ internal sealed class MainWindow : Window
 
             foreach (var (name, outPath, kind) in jobs)
             {
+                if (_cancelRequested) { Log("エンコードをキャンセルしました"); return; }
+                var tempPath = Path.Combine(outDir,
+                    Path.GetFileNameWithoutExtension(outPath) + ".tmp-" + Guid.NewGuid().ToString("N")
+                    + Path.GetExtension(outPath));
+                for (var attempt = 0; attempt < 2; attempt++)
+                {
+                var vcCurrent = attempt == 0 ? vc : cpuVc;
                 _progress.Value = 0;
                 var args = new List<string> { "-y" };
                 if (isImage) { args.AddRange(new[] { "-loop", "1", "-framerate", "30" }); }
@@ -733,7 +854,7 @@ internal sealed class MainWindow : Window
                         vf = "crop=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p";
                     }
                     AddVideoFilter(args, vf, ytWidth, ytHeight);
-                    args.AddRange(vc);
+                    args.AddRange(vcCurrent);
                     args.AddRange(new[] { "-g", gop.ToString(), "-keyint_min", gop.ToString(),
                         "-sc_threshold", "0", "-color_primaries", "bt709", "-color_trc", "bt709",
                         "-colorspace", "bt709", "-af", audioBase + "aresample=48000",
@@ -754,7 +875,7 @@ internal sealed class MainWindow : Window
                     if (rate >= 88200)
                         Log($"ニコニコ: {rate}Hz素材のため高音質576kbps生成条件で出します");
                     AddVideoFilter(args, vf, nicoWidth, nicoHeight);
-                    args.AddRange(vc);
+                    args.AddRange(vcCurrent);
                     args.AddRange(new[] { "-g", Math.Round(fps * 5).ToString(CultureInfo.InvariantCulture),
                         "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
                         "-af", audioBase + $"aresample={rate}",
@@ -771,7 +892,7 @@ internal sealed class MainWindow : Window
                         : $"scale='min({xWidth},iw)':'min({xHeight},ih)':force_original_aspect_ratio=decrease:flags=lanczos,"
                           + "scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p";
                     AddVideoFilter(args, vf, xWidth, xHeight);
-                    args.AddRange(vc);
+                    args.AddRange(vcCurrent);
                     var xGop = Math.Max(1, (int)Math.Round(Math.Min(fps, 60) * 2));
                     args.AddRange(new[] { "-r", Math.Min(fps, 60).ToString(CultureInfo.InvariantCulture),
                         "-maxrate", "20M", "-bufsize", "40M",
@@ -794,7 +915,7 @@ internal sealed class MainWindow : Window
                         : $"scale='min({previewWidth},iw)':'min({previewHeight},ih)':force_original_aspect_ratio=decrease:flags=lanczos,"
                           + "scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p";
                     AddVideoFilter(args, vf, previewWidth, previewHeight);
-                    args.AddRange(vc);
+                    args.AddRange(vcCurrent);
                     args.AddRange(new[] { "-af", audioBase + "aresample=48000",
                         "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
                         "-movflags", "+faststart" });
@@ -804,33 +925,47 @@ internal sealed class MainWindow : Window
                     args.AddRange(new[] { "-t", wavDur.ToString(CultureInfo.InvariantCulture) });
                 else
                     args.Add("-shortest");
-                args.Add(outPath);
+                args.Add(tempPath);
 
                 Log($"{name}を書き出し中: {outPath}");
                 var (exitCode, tail) = await RunFfmpegAsync(args, dur);
-                if (exitCode == 0)
+                if (_cancelRequested)
                 {
+                    try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
+                    Log($"{name}をキャンセルしました");
+                    return;
+                }
+                if (exitCode == 0 && File.Exists(tempPath))
+                {
+                    File.Move(tempPath, outPath, true);
                     _progress.Value = 100;
                     Log($"{name} 完了");
                     if (preview)
                         Process.Start(new ProcessStartInfo(outPath) { UseShellExecute = true });
+                    break;
                 }
-                else
+
+                try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
+                if (attempt == 0 && useHw)
                 {
-                    Log($"{name} 失敗 (exit {exitCode})。ffmpegの末尾ログ:");
-                    foreach (var line in tail) Log("  " + line);
+                    Log($"{name}: 高速エンコードに失敗したため、CPUエンコードで再試行します");
+                    continue;
+                }
+                Log($"{name} 失敗 (exit {exitCode})。ffmpegの末尾ログ:");
+                foreach (var line in tail) Log("  " + line);
+                break;
                 }
             }
             Log("すべて完了しました。");
         }
         catch (Exception ex) { Log($"エラー: {ex.Message}"); }
-        finally { _runBtn.IsEnabled = true; _previewBtn.IsEnabled = true; }
+        finally { SetBusy(false); }
     }
 }
 
 internal static class XCorr
 {
-    private static void Fft(double[] re, double[] im, bool inverse)
+    private static void Fft(double[] re, double[] im, bool inverse, Func<bool>? isCancelled = null)
     {
         int n = re.Length;
         for (int i = 1, j = 0; i < n; i++)
@@ -846,6 +981,7 @@ internal static class XCorr
         }
         for (int len = 2; len <= n; len <<= 1)
         {
+            if (isCancelled?.Invoke() == true) throw new OperationCanceledException();
             double ang = 2 * Math.PI / len * (inverse ? 1 : -1);
             double wr = Math.Cos(ang), wi = Math.Sin(ang);
             for (int i = 0; i < n; i += len)
@@ -867,8 +1003,10 @@ internal static class XCorr
             for (int i = 0; i < n; i++) { re[i] /= n; im[i] /= n; }
     }
 
-    public static (int Lag, double Score) FindLag(float[] x, float[] y, int maxLag)
+    public static (int Lag, double Score) FindLag(float[] x, float[] y, int maxLag, Func<bool>? isCancelled = null)
     {
+        if (x.Length == 0 || y.Length == 0) return (0, 0);
+        maxLag = Math.Clamp(maxLag, 0, Math.Max(x.Length, y.Length));
         int n = 1;
         while (n < x.Length + y.Length) n <<= 1;
         var xr = new double[n]; var xi = new double[n];
@@ -876,14 +1014,14 @@ internal static class XCorr
         double ex = 0, ey = 0;
         for (int i = 0; i < x.Length; i++) { xr[i] = x[i]; ex += (double)x[i] * x[i]; }
         for (int i = 0; i < y.Length; i++) { yr[i] = y[i]; ey += (double)y[i] * y[i]; }
-        Fft(xr, xi, false); Fft(yr, yi, false);
+        Fft(xr, xi, false, isCancelled); Fft(yr, yi, false, isCancelled);
         for (int i = 0; i < n; i++)
         {
             double r = xr[i] * yr[i] + xi[i] * yi[i];
             double im = xi[i] * yr[i] - xr[i] * yi[i];
             xr[i] = r; xi[i] = im;
         }
-        Fft(xr, xi, true);
+        Fft(xr, xi, true, isCancelled);
         int bestLag = 0; double best = double.MinValue;
         for (int lag = -maxLag; lag <= maxLag; lag++)
         {
